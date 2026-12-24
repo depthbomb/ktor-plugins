@@ -1,13 +1,8 @@
 package io.github.depthbomb.ktor.signedurls
 
 import java.util.*
-import java.util.concurrent.Callable
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
-import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import java.util.concurrent.*
+import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.nanoseconds
@@ -65,7 +60,7 @@ class SignedUrlTokensTest {
             val target = "/" + "x".repeat(size)
             val token = tokens.issue(target, null)
             assertTrue(tokens.validate(token, target))
-            assertFalse(tokens.validate(token + "=", target))
+            assertFalse(tokens.validate("$token=", target))
             if (token.length % 4 != 0) {
                 val alternate = alphabet[alphabet.indexOf(token.last()) or 1]
                 assertFalse(tokens.validate(token.dropLast(1) + alternate, target))

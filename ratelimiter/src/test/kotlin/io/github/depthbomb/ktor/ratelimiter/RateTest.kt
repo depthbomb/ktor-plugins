@@ -1,14 +1,8 @@
 package io.github.depthbomb.ktor.ratelimiter
 
 import kotlinx.coroutines.runBlocking
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
+import java.time.*
+import kotlin.test.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.nanoseconds
 
@@ -95,6 +89,32 @@ class RateTest {
         val empty = storage.tryAcquire(key, rate, rate.capacity)
         assertEquals(Instant.EPOCH.plusSeconds(60), empty.balance.resetAt)
         assertEquals(60.nanoseconds, assertIs<Limited>(storage.inspect(key, rate, 1)).retryAfter)
+    }
+
+    @Test
+    fun smallRatesMatchExactRefillAtEveryNanosecondBoundary() = runBlocking {
+        for (tokens in 1..5) {
+            for (period in 1L..25L) {
+                for (capacity in 1..4) {
+                    var now = 0L
+                    val clock = object : Clock() {
+                        override fun getZone() = ZoneOffset.UTC
+                        override fun withZone(zone: ZoneId): Clock = this
+                        override fun instant(): Instant = Instant.EPOCH.plusNanos(now)
+                    }
+                    val storage = MemoryRateStorage({ now }, clock)
+                    val rate = tokenBucket(tokens, period.nanoseconds, capacity)
+                    val key = BucketKey("model-$tokens-$period-$capacity", "user")
+                    assertIs<Granted>(storage.tryAcquire(key, rate, capacity))
+
+                    for (elapsed in 0L..period * 2) {
+                        now = elapsed
+                        val expected = minOf(capacity.toLong(), elapsed * tokens / period).toInt()
+                        assertEquals(expected, storage.inspect(key, rate, 1).balance.remaining)
+                    }
+                }
+            }
+        }
     }
 
     @Test

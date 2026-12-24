@@ -6,9 +6,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.util.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -102,8 +100,8 @@ public class RateLimiterConfig {
         definitions[name] = rate to RatePolicyConfig().apply(configure)
     }
 
-    internal fun registry(): RatePolicies = RatePolicies(definitions.mapValues { (name, definition) ->
-        val (rate, config) = definition
+    internal fun registry(): RatePolicies = RatePolicies(definitions.mapValues { [name, definition] ->
+        val [rate, config] = definition
         RatePolicy(name, rate, storage, config.identifier, config.weight)
     })
 }

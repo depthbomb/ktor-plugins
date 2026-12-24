@@ -8,10 +8,7 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
+import kotlin.test.*
 
 class AbortTest {
     @Test
@@ -41,6 +38,33 @@ class AbortTest {
         val empty = client.get("/empty")
         assertEquals(499, empty.status.value)
         assertEquals("", empty.bodyAsText())
+    }
+
+    @Test
+    fun conditionalOverloadsReachStatusPagesWithTheirSuppliedStatuses() = testApplication {
+        val customStatus = HttpStatusCode(499, "Client Closed Request")
+        application {
+            install(StatusPages) {
+                exception<HttpException> { call, error ->
+                    call.respondText(error.message.orEmpty(), status = error.status)
+                }
+            }
+            routing {
+                get("/if-int") { call.abortIf(true, 403, "blocked") }
+                get("/if-status") { call.abortIf(true, HttpStatusCode.Forbidden, "blocked") }
+                get("/unless-int") { call.abortUnless(false, 403, "blocked") }
+                get("/unless-status") { call.abortUnless(false, customStatus, "blocked") }
+            }
+        }
+
+        for (path in listOf("/if-int", "/if-status", "/unless-int")) {
+            val response = client.get(path)
+            assertEquals(HttpStatusCode.Forbidden, response.status)
+            assertEquals("blocked", response.bodyAsText())
+        }
+        val custom = client.get("/unless-status")
+        assertEquals(customStatus.value, custom.status.value)
+        assertEquals("blocked", custom.bodyAsText())
     }
 
     @Test

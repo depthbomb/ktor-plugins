@@ -10,9 +10,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.server.testing.*
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.*
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -127,6 +125,29 @@ class SessionFormTest {
                         val token = invalid + "A".repeat(42)
                         assertFalse(SecureCsrfTokens.validate(call, token, token))
                     }
+                    call.respond(HttpStatusCode.NoContent)
+                }
+            }
+        }
+        assertEquals(HttpStatusCode.NoContent, client.get("/").status)
+    }
+
+    @Test
+    fun defaultStrategyRejectsChangesAtEveryTokenPosition() = testApplication {
+        application {
+            routing {
+                get("/") {
+                    val token = SecureCsrfTokens.generate(call)
+                    assertTrue(SecureCsrfTokens.validate(call, token, token))
+
+                    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                    for (index in token.indices) {
+                        val changed = token.toCharArray()
+                        val current = alphabet.indexOf(changed[index])
+                        changed[index] = alphabet[(current + 1) % alphabet.length]
+                        assertFalse(SecureCsrfTokens.validate(call, token, String(changed)))
+                    }
+
                     call.respond(HttpStatusCode.NoContent)
                 }
             }

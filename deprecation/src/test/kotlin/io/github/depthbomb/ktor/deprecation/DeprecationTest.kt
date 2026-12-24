@@ -212,6 +212,27 @@ class DeprecationTest {
     }
 
     @Test
+    fun formatsSunsetAtTheFourDigitYearBoundary() = testApplication {
+        val expectedSunset = java.time.Instant.parse("9999-12-31T23:59:59Z")
+        application {
+            routing {
+                deprecated(DeprecationPolicy(Instant.parse("0000-01-01T00:00:00Z")) {
+                    sunset = Instant.parse("9999-12-31T23:59:59Z")
+                }) {
+                    get("/") { call.respondText("ok") }
+                }
+            }
+        }
+
+        val response = client.get("/")
+        assertEquals("@-62167219200", response.headers["Deprecation"])
+        assertEquals(
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(expectedSunset.atZone(java.time.ZoneOffset.UTC)),
+            response.headers["Sunset"],
+        )
+    }
+
+    @Test
     fun fixedLinksKeepEncodedTargetsAndSnapshotTheBuilder() = testApplication {
         val target = "https://[::1]/search?tag%5B%5D=ktor"
         lateinit var builder: DeprecationConfig

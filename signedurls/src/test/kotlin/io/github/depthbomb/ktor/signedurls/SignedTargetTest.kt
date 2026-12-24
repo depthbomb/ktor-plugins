@@ -1,6 +1,7 @@
 package io.github.depthbomb.ktor.signedurls
 
 import io.ktor.http.*
+import kotlin.random.Random
 import kotlin.test.*
 
 class SignedTargetTest {
@@ -77,6 +78,24 @@ class SignedTargetTest {
             val parsed = assertNotNull(parseTarget(wire, "sig", requireToken = true))
             assertEquals(canonical, parsed.canonical)
             assertEquals("ok", parsed.token)
+        }
+    }
+
+    @Test
+    fun queryFieldOrderDoesNotChangeCanonicalTargetAcrossMixedEncodings() {
+        val random = Random(9341)
+        val names = listOf("alpha", "beta", "a+b", "space%20key", "punct%26key")
+        val values = listOf("plain", "two+words", "two%20words", "%2B", "%26", "%3D", "%C3%A9", "")
+
+        repeat(200) {
+            val fields = names.map { name -> "$name=${values.random(random)}" }
+            val first = fields.shuffled(random).joinToString("&")
+            val second = fields.shuffled(random).joinToString("&")
+            val left = parseTarget("/files?$first&sig=token", "sig", requireToken = true)
+            val right = parseTarget("/files?$second&sig=token", "sig", requireToken = true)
+
+            assertNotNull(left)
+            assertEquals(left, right)
         }
     }
 }

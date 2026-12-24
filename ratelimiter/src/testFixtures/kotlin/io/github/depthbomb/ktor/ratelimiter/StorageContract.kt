@@ -1,9 +1,6 @@
 package io.github.depthbomb.ktor.ratelimiter
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.*
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Duration
