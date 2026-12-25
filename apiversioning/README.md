@@ -15,7 +15,7 @@ plugins {
 
 dependencies {
     implementation("io.github.depthbomb.ktor:apiversioning:0.1.0")
-    implementation("io.ktor:ktor-server-resources:3.6.2")
+    implementation("io.ktor:ktor-server-resources:3.6.3")
 }
 ```
 
