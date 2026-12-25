@@ -58,7 +58,12 @@ class DeprecationTest {
             assertEquals(listOf("@1798761600"), response.headers.getAll("Deprecation"))
             assertEquals(listOf("Thu, 01 Jul 2027 00:00:00 GMT"), response.headers.getAll("Sunset"))
             assertEquals(listOf("</new-writes>; rel=\"successor-version\""), response.headers.getAll(HttpHeaders.Link))
-            assertEquals("still available", client.get("/advisory").bodyAsText())
+            val advisory = client.get("/advisory")
+            assertEquals(HttpStatusCode.OK, advisory.status)
+            assertEquals("still available", advisory.bodyAsText())
+            assertEquals(listOf("@1798761600"), advisory.headers.getAll("Deprecation"))
+            assertEquals(listOf("Thu, 01 Jul 2027 00:00:00 GMT"), advisory.headers.getAll("Sunset"))
+            assertNull(advisory.headers[HttpHeaders.Link])
         }
         assertEquals(3, writes)
     }
