@@ -5,10 +5,36 @@ import io.github.depthbomb.ktor.deprecation.deprecated
 import io.ktor.server.application.*
 import io.ktor.server.resources.*
 import io.ktor.server.routing.*
+import io.ktor.util.*
 import java.net.URI
 
 /** URL prefix used by [Route.versionedApi] for all versioned routes. */
 public const val API_PREFIX: String = "/api"
+
+private val versionKey = AttributeKey<ApiVersion>("ApiVersion")
+private val versionSetupKey = AttributeKey<Boolean>("ApiVersionSetup")
+
+private class VersionRouteSelector : RouteSelector() {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int) = RouteSelectorEvaluation.Transparent
+}
+
+private fun Route.apiVersionForSetup(): ApiVersion {
+    var route: Route? = this
+    while (route != null) {
+        val version = route.attributes.getOrNull(versionKey)
+        if (version != null) {
+            check(route.attributes.getOrNull(versionSetupKey) == true) {
+                "from() and before() only work during versionedApi route setup"
+            }
+
+            return version
+        }
+
+        route = route.parent
+    }
+
+    error("from() and before() only work inside versionedApi")
+}
 
 /**
  * A numeric API version used to construct versioned route segments and compare version ranges.
@@ -46,26 +72,34 @@ public data class VersionSpec(
 /**
  * Registers [build] once for each [specs] entry under `/api/<version segment>`.
  *
- * Each invocation of [build] receives that specification's version as an [ApiVersion] context, so routes can
- * use [Route.from] and [Route.before] to select version ranges. When a specification has a deprecation policy,
- * it is applied to the routes registered for that version.
+ * Each specification gets a separate transparent route scope with its version available to [Route.from] and
+ * [Route.before]. When a specification has a deprecation policy, it is applied to the routes registered for that
+ * version.
  *
  * @receiver Route beneath which the `/api` route tree is created.
  * @param specs Versions to register. Each version must be unique; an empty list creates no version-specific routes.
- * @param build Routes to register for each version, evaluated with that version as the context receiver.
+ * @param build Routes to register for each version.
  * @throws IllegalArgumentException if [specs] contains the same version more than once.
  */
-public fun Route.versionedApi(
-    vararg specs: VersionSpec,
-    build: context(ApiVersion) Route.() -> Unit,
-) {
+public fun Route.versionedApi(vararg specs: VersionSpec, build: Route.() -> Unit) {
     require(specs.map { it.version }.toSet().size == specs.size) { "Duplicate API version" }
 
     route(API_PREFIX) {
-        for ((val version, val policy = deprecation) in specs) {
+        for ((val version, val deprecation) in specs) {
             route(version.segment) {
-                val mount: Route.() -> Unit = { context(version) { build() } }
-                if (policy == null) mount() else deprecated(policy, mount)
+                val versionRoute = createChild(VersionRouteSelector()).apply {
+                    attributes.put(versionKey, version)
+                    attributes.put(versionSetupKey, true)
+                }
+                try {
+                    if (deprecation == null) {
+                        versionRoute.build()
+                    } else {
+                        versionRoute.deprecated(deprecation, build)
+                    }
+                } finally {
+                    versionRoute.attributes.put(versionSetupKey, false)
+                }
             }
         }
     }
@@ -74,31 +108,33 @@ public fun Route.versionedApi(
 /**
  * Registers [build] when the current version is [first] or a later version.
  *
- * Use this helper inside a [Route.versionedApi] block or another function called with its [ApiVersion] context.
- * The comparison is numeric, and the block is not invoked for earlier versions.
+ * Use this helper while building routes beneath [Route.versionedApi]. Without an enclosing active versioned API
+ * setup, it throws [IllegalStateException] during setup; calling it after setup also throws. The comparison is numeric,
+ * and the block is not invoked for earlier versions.
  *
  * @receiver Route beneath which the selected routes are registered.
  * @param first Earliest version that includes the routes in [build].
  * @param build Routes to register when the current version is greater than or equal to [first].
+ * @throws IllegalStateException if this route is outside the active [Route.versionedApi] setup.
  */
-context(current: ApiVersion)
 public fun Route.from(first: ApiVersion, build: Route.() -> Unit) {
-    if (current >= first) build()
+    if (apiVersionForSetup() >= first) build()
 }
 
 /**
  * Registers [build] only for versions earlier than [removedIn].
  *
- * Use this helper inside a [Route.versionedApi] block or another function called with its [ApiVersion] context.
- * The comparison is numeric, and the block is not invoked for [removedIn] or later versions.
+ * Use this helper while building routes beneath [Route.versionedApi]. Without an enclosing active versioned API
+ * setup, it throws [IllegalStateException] during setup; calling it after setup also throws. The comparison is numeric,
+ * and the block is not invoked for [removedIn] or later versions.
  *
  * @receiver Route beneath which the selected routes are registered.
  * @param removedIn First version that excludes the routes in [build].
  * @param build Routes to register when the current version is earlier than [removedIn].
+ * @throws IllegalStateException if this route is outside the active [Route.versionedApi] setup.
  */
-context(current: ApiVersion)
 public fun Route.before(removedIn: ApiVersion, build: Route.() -> Unit) {
-    if (current < removedIn) build()
+    if (apiVersionForSetup() < removedIn) build()
 }
 
 /**
@@ -127,9 +163,17 @@ public inline fun <reified T : Any> Application.href(version: ApiVersion, resour
 public inline fun <reified T : Any> Application.href(version: ApiVersion, resource: T, basePath: String): String {
     val baseUri = URI.create(basePath)
     require(
-        basePath.isEmpty() || (basePath.startsWith('/') && !basePath.startsWith("//") &&
-                baseUri.rawAuthority == null && baseUri.rawQuery == null && baseUri.rawFragment == null)
-    ) { "basePath must be an absolute ASCII path without a query or fragment" }
+        basePath.isEmpty() ||
+                (
+                    basePath.startsWith('/') &&
+                    !basePath.startsWith("//") &&
+                    baseUri.rawAuthority == null &&
+                    baseUri.rawQuery == null &&
+                    baseUri.rawFragment == null
+                )
+    ) {
+        "basePath must be an absolute ASCII path without a query or fragment"
+    }
 
     return "${basePath.trimEnd('/')}$API_PREFIX/${version.segment}${href(resource)}"
 }

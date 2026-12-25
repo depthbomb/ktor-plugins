@@ -14,7 +14,7 @@ plugins {
 }
 
 dependencies {
-    implementation("io.github.depthbomb.ktor:apiversioning:0.1.0")
+    implementation("io.github.depthbomb.ktor:apiversioning:0.2.0")
     implementation("io.ktor:ktor-server-resources:3.6.3")
 }
 ```
@@ -42,7 +42,6 @@ class Users {
     class ById(val parent: Users = Users(), val id: Long)
 }
 
-context(_: ApiVersion)
 fun Route.userRoutes() {
     get<Users> { call.respondText("all users") }
 
@@ -65,8 +64,10 @@ fun Application.module() {
 ```
 
 `before(V2)` adds routes only to versions before v2. `from(V2)` adds routes to v2 and later versions in
-the `versionedApi` block. If routes are declared in a separate function, give it the
-`context(_: ApiVersion)` context parameter so these helpers can be used there. Avoid registering the
+the `versionedApi` block. Both helpers are ordinary `Route` extensions and find the nearest version in the route tree,
+so they work in route functions declared in any file without extra parameters. Call them while `versionedApi` is
+building
+routes; calling them outside that setup or after it completes throws `IllegalStateException`. Avoid registering the
 same method and path in overlapping version ranges; the library does not check for those collisions.
 If both ranges register the same method and path, Ktor selects the first registered matching route.
 

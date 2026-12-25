@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-version = "0.1.0"
+version = "0.2.0"
 description = "Version Ktor server routes under API paths with shared and version-specific handlers."
 
 dependencies {

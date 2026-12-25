@@ -4,50 +4,16 @@ import io.github.depthbomb.ktor.deprecation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.resources.*
 import io.ktor.server.application.*
 import io.ktor.server.resources.*
-import io.ktor.server.resources.Resources
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
 import kotlin.test.*
 import kotlin.time.Instant
 
-private val VERSION_3 = ApiVersion(3)
 private val futureSince = Instant.parse("2099-01-01T00:00:00Z")
 private val futureSunset = Instant.parse("2099-07-01T00:00:00Z")
-
-@Resource("/people/{name}")
-private class VersioningPerson(val name: String, val view: String)
-
-@Resource("/unsafe/{value}")
-private class UnsafeValue(val value: String)
-
-context(_: ApiVersion)
-fun Route.versioningIntegrationRoutes() {
-    get("/plain") {
-        call.respondText(if (call.deprecation == null) "plain:unmarked" else "plain:deprecated")
-    }
-    before(V2) {
-        get("/before-v2") { call.respondText("before-v2") }
-    }
-    from(V2) {
-        get("/from-v2") { call.respondText("from-v2") }
-    }
-    get<VersioningPerson> { person -> call.respondText("${person.name}: ${person.view}") }
-    get("/links/{id}") {
-        val info = assertNotNull(call.deprecation)
-        call.respondText(
-            listOf(
-                info.since.epochSeconds.toString(),
-                info.sunset.toString(),
-                info.migrationGuide.toString(),
-                *info.successors.toTypedArray(),
-            ).joinToString("\n")
-        )
-    }
-}
 
 class ApiVersioningIntegrationTest {
     @Test
@@ -56,7 +22,7 @@ class ApiVersioningIntegrationTest {
             install(Resources)
             routing {
                 val policy = DeprecationPolicy(futureSince) { sunset = futureSunset }
-                versionedApi(VersionSpec(V1, policy), VersionSpec(V2), VersionSpec(VERSION_3)) {
+                versionedApi(VersionSpec(V1, policy), VersionSpec(V2), VersionSpec(V3)) {
                     versioningIntegrationRoutes()
                 }
             }
@@ -65,7 +31,7 @@ class ApiVersioningIntegrationTest {
         assertEquals("plain:deprecated", client.get("/api/v1/plain").bodyAsText())
         assertEquals("@${futureSince.epochSeconds}", client.get("/api/v1/plain").headers["Deprecation"])
 
-        for (version in listOf(V2, VERSION_3)) {
+        for (version in listOf(V2, V3)) {
             val response = client.get("/api/${version.segment}/plain")
             assertEquals("plain:unmarked", response.bodyAsText())
             assertNull(response.headers["Deprecation"])
@@ -73,12 +39,22 @@ class ApiVersioningIntegrationTest {
             assertNull(response.headers[HttpHeaders.Link])
         }
 
-        assertEquals("Maeve: full", client.get("/api/v1/people/Maeve?view=full").bodyAsText())
+        for (version in listOf(V1, V2, V3)) {
+            assertEquals("Maeve: full", client.get("/api/${version.segment}/people/Maeve?view=full").bodyAsText())
+        }
         assertEquals("before-v2", client.get("/api/v1/before-v2").bodyAsText())
-        assertEquals(HttpStatusCode.NotFound, client.get("/api/v2/before-v2").status)
+        for (version in listOf(V2, V3)) {
+            assertEquals(HttpStatusCode.NotFound, client.get("/api/${version.segment}/before-v2").status)
+        }
         assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/from-v2").status)
         assertEquals("from-v2", client.get("/api/v2/from-v2").bodyAsText())
         assertEquals("from-v2", client.get("/api/v3/from-v2").bodyAsText())
+        assertEquals("v2-only", client.get("/api/v2/v2-only").bodyAsText())
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/v2-only").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v3/v2-only").status)
+        assertEquals("through-v2", client.get("/api/v1/through-v2").bodyAsText())
+        assertEquals("through-v2", client.get("/api/v2/through-v2").bodyAsText())
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v3/through-v2").status)
     }
 
     @Test
